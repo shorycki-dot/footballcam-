@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<!-- ============================================================
+  FootballCam – Sideline-Fernbedienung (Browser)
+  Auf GitHub Pages legen, Adresse als Lesezeichen auf den Homescreen.
+  Funktioniert von überall (eigenes Mobilfunknetz reicht).
+
+  WICHTIG: FIREBASE_URL und BOARD_PATH unten im <script>-Block
+  müssen IDENTISCH mit FootballCam.swift sein!
+============================================================ -->
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>🏈 Sideline</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --accent:#2f81f7; --ok:#3fb950; --warn:#d29922; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,system-ui,sans-serif; background:var(--bg);
+         color:#fff; padding:12px; user-select:none; }
+  .status { display:flex; justify-content:space-between; align-items:center;
+            font-size:14px; color:#8b949e; margin-bottom:10px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--warn); display:inline-block; }
+  .dot.ok { background:var(--ok); }
+  .board { display:flex; gap:10px; margin-bottom:12px; }
+  .team { flex:1; background:var(--card); border-radius:14px; padding:12px; text-align:center; }
+  .team h2 { margin:0 0 4px; font-size:16px; letter-spacing:1px; }
+  .score { font-size:56px; font-weight:800; color:#f2cc60; font-variant-numeric:tabular-nums; }
+  .mid { flex:0.9; background:var(--card); border-radius:14px; padding:12px; text-align:center; }
+  .clock { font-size:40px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .qtr { font-size:18px; color:#f0883e; font-weight:700; }
+  .dd { font-size:20px; color:#56d4dd; font-weight:700; margin-top:4px; }
+  .row { display:flex; gap:8px; margin-top:8px; }
+  button { flex:1; border:0; border-radius:12px; padding:16px 6px; font-size:18px;
+           font-weight:700; background:var(--accent); color:#fff; }
+  button:active { opacity:0.6; }
+  button.alt { background:#21262d; }
+  button.go { background:var(--ok); }
+  button.stop { background:#da3633; }
+  .section { background:var(--card); border-radius:14px; padding:12px; margin-bottom:12px; }
+  .label { font-size:13px; color:#8b949e; margin-bottom:6px; }
+</style>
+</head>
+<body>
+
+<div class="status">
+  <span><span class="dot" id="dot"></span> <span id="statusText">Verbinde …</span></span>
+  <span id="updated"></span>
+</div>
+
+<div class="board">
+  <div class="team">
+    <h2 id="homeName">HOME</h2>
+    <div class="score" id="homeScore">0</div>
+    <div class="row"><button onclick="score(true,6)">+6 TD</button><button onclick="score(true,3)">+3 FG</button></div>
+    <div class="row"><button onclick="score(true,1)">+1 PAT</button><button onclick="score(true,2)">+2</button></div>
+    <div class="row"><button class="alt" onclick="score(true,-1)">−1</button></div>
+  </div>
+  <div class="mid">
+    <div class="qtr" id="qtr">Q1</div>
+    <div class="dd" id="dd">1st & 10</div>
+    <div class="row"><button class="alt" onclick="nextQuarter()">Quarter →</button></div>
+  </div>
+  <div class="team">
+    <h2 id="awayName">GUEST</h2>
+    <div class="score" id="awayScore">0</div>
+    <div class="row"><button onclick="score(false,6)">+6 TD</button><button onclick="score(false,3)">+3 FG</button></div>
+    <div class="row"><button onclick="score(false,1)">+1 PAT</button><button onclick="score(false,2)">+2</button></div>
+    <div class="row"><button class="alt" onclick="score(false,-1)">−1</button></div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="label">Down & Distance</div>
+  <div class="row">
+    <button onclick="nextDown()">Down →</button>
+    <button class="go" onclick="firstDown()">1st & 10</button>
+  </div>
+  <div class="row">
+    <button class="alt" onclick="dist(-1)">Dist −1</button>
+    <button class="alt" onclick="dist(1)">Dist +1</button>
+    <button class="alt" onclick="dist(5)">+5</button>
+    <button class="alt" onclick="dist(-5)">−5</button>
+  </div>
+</div>
+
+<div class="section">
+  <div class="label">Kamera</div>
+  <div id="camStatus" style="font-size:17px;font-weight:700;margin-bottom:6px;color:#8b949e;">Warte auf Kamera …</div>
+  <div class="row">
+    <button class="go" onclick="cmd('start')">⏺ Aufnahme starten</button>
+    <button class="stop" onclick="cmd('stop')">⏹ Stoppen</button>
+  </div>
+  <div class="row"><button class="alt" onclick="cmd('auto')">🤖 Automatik wieder einschalten</button></div>
+  <div class="label" style="margin-top:6px;">Wirkt im Training/Test. Stopp schaltet auch die Automatik aus. Im Spiel-Modus ignoriert die Kamera Fernkommandos.</div>
+</div>
+
+<div class="section">
+  <div class="label">Teamnamen (max. 4 Zeichen im Overlay)</div>
+  <div class="row">
+    <button class="alt" onclick="rename(true)">Home umbenennen</button>
+    <button class="alt" onclick="rename(false)">Gast umbenennen</button>
+  </div>
+</div>
+
+<script>
+// ====== KONFIGURATION – identisch mit FootballCam.swift! ======
+const FIREBASE_URL = "https://footballcam-8d94c-default-rtdb.europe-west1.firebasedatabase.app";   // ohne Slash am Ende
+const BOARD_PATH   = "boards/fc-x7k2m9q4v8w3n6r5t1z0pj";
+// ==============================================================
+
+// Drei Knoten unter dem geheimen Pfad (identisch mit der App!):
+const BOARD_EP = `${FIREBASE_URL}/${BOARD_PATH}/board.json`;
+const CAM_EP   = `${FIREBASE_URL}/${BOARD_PATH}/cam.json`;
+const CMD_EP   = `${FIREBASE_URL}/${BOARD_PATH}/cmd.json`;
+
+let board = {
+  homeName: "HOME", awayName: "GUEST",
+  homeScore: 0, awayScore: 0,
+  quarter: 1, down: 1, distance: 10,
+  updatedAt: Date.now() / 1000
+};
+let localStamp = 0;
+
+function renderUI() {
+  document.getElementById("qtr").textContent = "Q" + board.quarter;
+  const sfx = ["st", "nd", "rd", "th"][Math.min(board.down, 4) - 1];
+  document.getElementById("dd").textContent = `${board.down}${sfx} & ${board.distance}`;
+  document.getElementById("homeScore").textContent = board.homeScore;
+  document.getElementById("awayScore").textContent = board.awayScore;
+  document.getElementById("homeName").textContent = board.homeName;
+  document.getElementById("awayName").textContent = board.awayName;
+}
+
+async function push() {
+  board.updatedAt = Date.now() / 1000;
+  localStamp = board.updatedAt;
+  renderUI();
+  try {
+    const r = await fetch(BOARD_EP, { method: "PUT", body: JSON.stringify(board) });
+    setStatus(r.ok);
+  } catch { setStatus(false); }
+}
+
+async function pull() {
+  try {
+    const r = await fetch(BOARD_EP);
+    if (!r.ok) return setStatus(false);
+    const remote = await r.json();
+    setStatus(true);
+    if (remote && remote.updatedAt > localStamp) { board = remote; renderUI(); }
+  } catch { setStatus(false); }
+}
+
+// ---- Kamera-Status anzeigen + Fernkommandos (v7.3) ----
+async function pullCam() {
+  try {
+    const r = await fetch(CAM_EP);
+    if (!r.ok) return;
+    const st = await r.json();
+    const el = document.getElementById("camStatus");
+    if (!st || !st.beat) { el.textContent = "Warte auf Kamera …"; el.style.color = "#8b949e"; return; }
+    const age = Date.now() / 1000 - st.beat;
+    if (age > 15) {
+      el.textContent = `⚠️ Kamera offline (zuletzt vor ${Math.round(age)} s)`;
+      el.style.color = "#d29922";
+    } else if (st.recording) {
+      const m = Math.floor(st.recSeconds / 60), s = st.recSeconds % 60;
+      el.textContent = `🔴 AUFNAHME ${m}:${String(s).padStart(2, "0")} • ${st.mode} • Clips: ${st.clips}`;
+      el.style.color = "#f85149";
+    } else {
+      el.textContent = `✅ Bereit • ${st.mode} • Clips: ${st.clips}`;
+      el.style.color = "#3fb950";
+    }
+  } catch {}
+}
+
+function cmd(action) {
+  fetch(CMD_EP, { method: "PUT",
+                  body: JSON.stringify({ action: action, stamp: Date.now() / 1000 }) });
+}
+
+function setStatus(ok) {
+  document.getElementById("dot").className = ok ? "dot ok" : "dot";
+  document.getElementById("statusText").textContent = ok ? "Verbunden" : "Keine Verbindung";
+  if (ok) document.getElementById("updated").textContent =
+    new Date().toLocaleTimeString("de-DE");
+}
+
+// ---- Aktionen ----
+function score(home, pts) {
+  const k = home ? "homeScore" : "awayScore";
+  board[k] = Math.max(0, board[k] + pts);
+  push();
+}
+function nextDown() { board.down = board.down % 4 + 1; push(); }
+function firstDown() { board.down = 1; board.distance = 10; push(); }
+function dist(d) { board.distance = Math.max(1, board.distance + d); push(); }
+function nextQuarter() {
+  board.quarter = board.quarter % 4 + 1;
+  push();
+}
+function rename(home) {
+  const cur = home ? board.homeName : board.awayName;
+  const n = prompt("Teamname:", cur);
+  if (n) { board[home ? "homeName" : "awayName"] = n.trim().toUpperCase(); push(); }
+}
+
+// alle 3 s Cloud abgleichen (Board + Kamera-Status)
+setInterval(pull, 3000);
+setInterval(pullCam, 3000);
+
+if (FIREBASE_URL.includes("HIER-")) {
+  document.getElementById("statusText").textContent =
+    "⚠️ Firebase-URL fehlt (im <script>-Block eintragen)";
+} else {
+  pull();
+  pullCam();
+}
+renderUI();
+</script>
+</body>
+</html>
