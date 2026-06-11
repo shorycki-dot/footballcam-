@@ -50,7 +50,7 @@
 
 <div class="board">
   <div class="team">
-    <h2 id="homeName">HOME</h2>
+    <h2 id="homeName">KINGS</h2>
     <div class="score" id="homeScore">0</div>
     <div class="row"><button onclick="score(true,6)">+6 TD</button><button onclick="score(true,3)">+3 FG</button></div>
     <div class="row"><button onclick="score(true,1)">+1 PAT</button><button onclick="score(true,2)">+2</button></div>
@@ -93,6 +93,11 @@
   </div>
   <div class="row"><button class="alt" onclick="cmd('auto')">🤖 Automatik wieder einschalten</button></div>
   <div class="label" style="margin-top:6px;">Wirkt im Training/Test. Stopp schaltet auch die Automatik aus. Im Spiel-Modus ignoriert die Kamera Fernkommandos.</div>
+  <div class="row"><button class="alt" id="previewBtn" onclick="togglePreview()">📷 Kamera-Vorschau</button></div>
+  <div id="previewWrap" style="display:none;margin-top:8px;">
+    <img id="previewImg" style="width:100%;border-radius:10px;display:block;" alt="Kamera-Vorschau">
+    <div class="label" style="margin-top:4px;">Aktualisiert alle ~3 s – zum Ausrichten von Winkel &amp; Ausschnitt</div>
+  </div>
 </div>
 
 <div class="section">
@@ -115,7 +120,7 @@ const CAM_EP   = `${FIREBASE_URL}/${BOARD_PATH}/cam.json`;
 const CMD_EP   = `${FIREBASE_URL}/${BOARD_PATH}/cmd.json`;
 
 let board = {
-  homeName: "HOME", awayName: "GUEST",
+  homeName: "KINGS", awayName: "GUEST",
   homeScore: 0, awayScore: 0,
   quarter: 1, down: 1, distance: 10,
   updatedAt: Date.now() / 1000
@@ -179,6 +184,28 @@ function cmd(action) {
   fetch(CMD_EP, { method: "PUT",
                   body: JSON.stringify({ action: action, stamp: Date.now() / 1000 }) });
 }
+
+// ---- Kamera-Fernvorschau (v7.6) ----
+let previewOn = false;
+function togglePreview() {
+  previewOn = !previewOn;
+  document.getElementById("previewWrap").style.display = previewOn ? "block" : "none";
+  document.getElementById("previewBtn").textContent =
+    previewOn ? "📷 Vorschau ausblenden" : "📷 Kamera-Vorschau";
+  if (previewOn) pullPreview();
+}
+async function pullPreview() {
+  if (!previewOn) return;
+  try {
+    fetch(`${FIREBASE_URL}/${BOARD_PATH}/previewreq.json`, { method: "PUT",
+      body: JSON.stringify({ until: Date.now() / 1000 + 15 }) });
+    const r = await fetch(`${FIREBASE_URL}/${BOARD_PATH}/preview.json`);
+    const shot = await r.json();
+    if (shot && shot.img)
+      document.getElementById("previewImg").src = "data:image/jpeg;base64," + shot.img;
+  } catch {}
+}
+setInterval(pullPreview, 2500);
 
 function setStatus(ok) {
   document.getElementById("dot").className = ok ? "dot ok" : "dot";
