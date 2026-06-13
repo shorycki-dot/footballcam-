@@ -58,7 +58,6 @@
   </div>
   <div class="mid">
     <div class="qtr" id="qtr">Q1</div>
-    <div class="dd" id="dd">1st & 10</div>
     <div class="row"><button class="alt" onclick="nextQuarter()">Quarter →</button></div>
   </div>
   <div class="team">
@@ -71,22 +70,9 @@
 </div>
 
 <div class="section">
-  <div class="label">Down & Distance</div>
-  <div class="row">
-    <button onclick="nextDown()">Down →</button>
-    <button class="go" onclick="firstDown()">1st & 10</button>
-  </div>
-  <div class="row">
-    <button class="alt" onclick="dist(-1)">Dist −1</button>
-    <button class="alt" onclick="dist(1)">Dist +1</button>
-    <button class="alt" onclick="dist(5)">+5</button>
-    <button class="alt" onclick="dist(-5)">−5</button>
-  </div>
-</div>
-
-<div class="section">
   <div class="label">Kamera</div>
-  <div id="camStatus" style="font-size:17px;font-weight:700;margin-bottom:6px;color:#8b949e;">Warte auf Kamera …</div>
+  <div id="camStatus" style="font-size:17px;font-weight:700;margin-bottom:4px;color:#8b949e;">Warte auf Kamera …</div>
+  <div id="camLens" style="font-size:14px;font-weight:600;margin-bottom:6px;color:#8b949e;"></div>
   <div class="row">
     <button class="go" onclick="cmd('start')">⏺ Aufnahme starten</button>
     <button class="stop" onclick="cmd('stop')">⏹ Stoppen</button>
@@ -129,8 +115,6 @@ let localStamp = 0;
 
 function renderUI() {
   document.getElementById("qtr").textContent = "Q" + board.quarter;
-  const sfx = ["st", "nd", "rd", "th"][Math.min(board.down, 4) - 1];
-  document.getElementById("dd").textContent = `${board.down}${sfx} & ${board.distance}`;
   document.getElementById("homeScore").textContent = board.homeScore;
   document.getElementById("awayScore").textContent = board.awayScore;
   document.getElementById("homeName").textContent = board.homeName;
@@ -164,8 +148,20 @@ async function pullCam() {
     if (!r.ok) return;
     const st = await r.json();
     const el = document.getElementById("camStatus");
-    if (!st || !st.beat) { el.textContent = "Warte auf Kamera …"; el.style.color = "#8b949e"; return; }
+    const lensEl = document.getElementById("camLens");
+    if (!st || !st.beat) {
+      el.textContent = "Warte auf Kamera …"; el.style.color = "#8b949e";
+      if (lensEl) lensEl.textContent = "";
+      return;
+    }
     const age = Date.now() / 1000 - st.beat;
+    // Aktive Linse anzeigen (v7.7) – nur wenn die Kamera frisch gemeldet hat
+    if (lensEl) {
+      if (age <= 15 && st.lens && st.lens !== "–") {
+        lensEl.textContent = st.lens;
+        lensEl.style.color = st.lens.startsWith("⚠️") ? "#f85149" : "#8b949e";
+      } else { lensEl.textContent = ""; }
+    }
     if (age > 15) {
       el.textContent = `⚠️ Kamera offline (zuletzt vor ${Math.round(age)} s)`;
       el.style.color = "#d29922";
